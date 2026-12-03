@@ -20,9 +20,9 @@ const float I_OFF = 0.0;
 
 // Sweep Settings
 const uint8_t N_AVG = 16;
-const uint8_t PWM_STEP = 5;                    // PWM Duty Cycle Step Size
-const uint16_t SETTLE_MS = 150;                // Settling time per step
-const unsigned long SWEEP_PERIOD_MS = 30000UL; // Repeat Sweep Time
+const uint8_t PWM_STEP = 5;
+const uint16_t SETTLE_MS = 150;
+const unsigned long SWEEP_PERIOD_MS = 30000UL;
 
 // Plot Scale
 const float V_AXIS_MAX = 8.0;
@@ -31,16 +31,18 @@ const float IDEAL_VOC = 7.2;
 const float IDEAL_ISC = 0.21;
 
 const uint8_t PLOT_X0 = 18;
-const uint8_t PLOT_Y0 = 52;
+const uint8_t PLOT_Y0 = 46;
 const uint8_t PLOT_W = 106;
-const uint8_t PLOT_H = 42;
+const uint8_t PLOT_H = 36;
 
 // Array holding all points
-const uint8_t MAX_PTS = 255/PWM_STEP + 1; // Maximum number of plot points calculation
+const uint8_t MAX_PTS = 255/PWM_STEP + 1;
 uint8_t ptX[MAX_PTS];
 uint8_t ptY[MAX_PTS];
 uint8_t ptCount = 0;
 
+float maxVoltage = 0.0;
+float maxCurrent = 0.0;
 float maxPower = 0.0;
 uint16_t sweepCount = 0;
 
@@ -67,6 +69,10 @@ void measurePoint(uint8_t pwm) {
   if (V < 0) V = 0;
   if (I < 0) I = 0;
   float P = V * I;
+
+  // peak voltage, peak current, and peak power during sweep
+  if (V > maxVoltage) maxVoltage = V;
+  if (I > maxCurrent) maxCurrent = I;
   if (P > maxPower) maxPower = P;
 
   Serial.print(pwm); Serial.print(',');
@@ -98,8 +104,8 @@ void renderOLED()
 
     // Axis Labels
     u8g2.setCursor(0, 16); u8g2.print(F(".25"));
-    u8g2.setCursor(4, 52); u8g2.print(F("0A"));
-    u8g2.setCursor(114, 62); u8g2.print(F("8V"));
+    u8g2.setCursor(4, 46); u8g2.print(F("0A"));
+    u8g2.setCursor(114, 54); u8g2.print(F("8V"));
 
     // Axes Lines
     u8g2.drawVLine(PLOT_X0, 10, PLOT_H + 1);
@@ -127,12 +133,25 @@ void renderOLED()
         u8g2.drawLine(ptX[j - 1], ptY[j - 1], ptX[j], ptY[j]);
       }
     }
+
+    // Display Peak Voltage (Voc) and Peak Current (Isc) on the bottom row
+    u8g2.setCursor(0, 63);
+    u8g2.print(F("Voc:"));
+    u8g2.print(maxVoltage, 2);
+    u8g2.print(F("V  Isc:"));
+    u8g2.print(maxCurrent, 3);
+    u8g2.print(F("A"));
+
   } while (u8g2.nextPage());
 }
 
 void runSweep() {
   sweepCount++;
   ptCount = 0;
+
+  // Reset peak values after starting each sweep
+  maxVoltage = 0.0;
+  maxCurrent = 0.0;
   maxPower = 0.0;
 
   Serial.print(F("--- Sweep #"));
@@ -144,8 +163,13 @@ void runSweep() {
     measurePoint((uint8_t)pwm);
   }
 
-  analogWrite(PWM_PIN, 0); // Freezes Arduino if MOSFET and OLED are running simulaneously
+  analogWrite(PWM_PIN, 0); // Freezes Arduino if MOSFET and OLED are running simultaneously
   delay(20);
+
+// Print important values noted above
+  Serial.print(F("Voc (Peak Voltage): ")); Serial.print(maxVoltage, 3); Serial.println(F(" V"));
+  Serial.print(F("Isc (Peak Current): ")); Serial.print(maxCurrent, 4); Serial.println(F(" A"));
+  Serial.print(F("Pmax (Peak Power) : ")); Serial.print(maxPower, 3);   Serial.println(F(" W\n"));
 
   renderOLED();
 }
@@ -156,7 +180,7 @@ void setup() {
 
   Serial.begin(9600);
   u8g2.begin();
-  Wire.setWireTimeout(3000, true);
+  Wire.setWireTimeout(3000, true); // Comment this line out if running on BenchTwin, does not support Wire library
 }
 
 void loop() {
